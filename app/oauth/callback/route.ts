@@ -1,7 +1,7 @@
 import { OAuth2Client } from 'google-auth-library'
 import { NextResponse, type NextRequest } from 'next/server'
 
-import { authConfig, googleRedirectUri, isAuthBrokerEnabled } from '@/lib/config'
+import { authConfig, googleRedirectUri, isAuthBrokerDatabaseEnabled, isAuthBrokerEnabled } from '@/lib/config'
 import { decrypt, encrypt, hash, safeEqualHash } from '@/lib/crypto'
 import { query } from '@/lib/db'
 import { safeError } from '@/lib/http'
@@ -32,6 +32,7 @@ const completionPage = (result: 'success' | 'denied' | 'failed', transactionId?:
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!isAuthBrokerEnabled()) return safeError('AUTH_BROKER_DISABLED', 503)
+  if (!isAuthBrokerDatabaseEnabled()) return safeError('AUTH_BROKER_DATABASE_DISABLED', 503)
   let id: string | undefined
   try {
     const form = await request.formData()

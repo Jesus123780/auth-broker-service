@@ -7,6 +7,9 @@ const required = (name: string): string => {
 /** Fail closed by default: no OAuth transactions or database access until enabled. */
 export const isAuthBrokerEnabled = (): boolean => process.env.AUTH_BROKER_ENABLED === 'true'
 
+/** Database access is controlled independently from the HTTP/OAuth service. */
+export const isAuthBrokerDatabaseEnabled = (): boolean => process.env.AUTH_BROKER_DATABASE_ENABLED === 'true'
+
 export const authConfig = () => {
   if (!isAuthBrokerEnabled()) throw new Error('Authentication broker is disabled')
   const serviceUrl = new URL(required('AUTH_SERVICE_URL'))
@@ -20,7 +23,7 @@ export const authConfig = () => {
     serviceUrl: serviceUrl.origin,
     googleClientId: required('GOOGLE_CLIENT_ID'),
     googleClientSecret: required('GOOGLE_CLIENT_SECRET'),
-    databaseUrl: required('DATABASE_URL'),
+    databaseUrl: isAuthBrokerDatabaseEnabled() ? required('DATABASE_URL') : '',
     encryptionKey: authEncryptionKey(),
     transactionTtlSeconds: Math.min(Math.max(Number(process.env.AUTH_TRANSACTION_TTL_SECONDS) || 600, 120), 900)
   }

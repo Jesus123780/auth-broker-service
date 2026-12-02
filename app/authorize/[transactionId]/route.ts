@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { OAuth2Client, type CodeChallengeMethod } from 'google-auth-library'
 import { NextResponse, type NextRequest } from 'next/server'
 
-import { authConfig, googleRedirectUri, isAuthBrokerEnabled } from '@/lib/config'
+import { authConfig, googleRedirectUri, isAuthBrokerDatabaseEnabled, isAuthBrokerEnabled } from '@/lib/config'
 import { encrypt, hash } from '@/lib/crypto'
 import { query } from '@/lib/db'
 import { safeError } from '@/lib/http'
@@ -20,6 +20,7 @@ export async function GET(
   context: { params: Promise<{ transactionId: string }> }
 ): Promise<NextResponse> {
   if (!isAuthBrokerEnabled()) return safeError('AUTH_BROKER_DISABLED', 503)
+  if (!isAuthBrokerDatabaseEnabled()) return safeError('AUTH_BROKER_DATABASE_DISABLED', 503)
   const { transactionId } = await context.params
   if (!UUID.test(transactionId)) return safeError('TRANSACTION_NOT_FOUND', 404)
 

@@ -1,6 +1,6 @@
 import { Pool, type PoolClient, type QueryResultRow } from 'pg'
 
-import { authConfig, isAuthBrokerEnabled } from './config'
+import { authConfig, isAuthBrokerDatabaseEnabled } from './config'
 
 declare global {
   // Reuse the connection pool across warm Vercel invocations.
@@ -9,7 +9,7 @@ declare global {
 }
 
 export const pool = (): Pool => {
-  if (!isAuthBrokerEnabled()) throw new Error('Authentication broker is disabled')
+  if (!isAuthBrokerDatabaseEnabled()) throw new Error('Authentication broker database is disabled')
   if (!globalThis.authBrokerPool) {
     const databaseUrl = new URL(authConfig().databaseUrl)
     const ssl = databaseUrl.hostname === 'localhost' || databaseUrl.hostname === '127.0.0.1'

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { NextResponse } from 'next/server'
 
-import { authConfig, isAuthBrokerEnabled } from '@/lib/config'
+import { authConfig, isAuthBrokerDatabaseEnabled, isAuthBrokerEnabled } from '@/lib/config'
 import { encrypt, hash, randomSecret } from '@/lib/crypto'
 import { query, withClient } from '@/lib/db'
 import { json, safeError } from '@/lib/http'
@@ -61,6 +61,7 @@ const chargeRateLimit = async (installationId: string, ip: string): Promise<bool
 
 export async function POST(request: Request): Promise<NextResponse> {
   if (!isAuthBrokerEnabled()) return safeError('AUTH_BROKER_DISABLED', 503)
+  if (!isAuthBrokerDatabaseEnabled()) return safeError('AUTH_BROKER_DATABASE_DISABLED', 503)
   try {
     const origin = request.headers.get('origin')
     if (origin && origin !== authConfig().serviceUrl) return safeError('ORIGIN_NOT_ALLOWED', 403)

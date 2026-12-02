@@ -2,7 +2,7 @@
 
 Independent OAuth/OIDC service for local desktop and LAN installations. It verifies Google identity and returns a one-use identity result only to the local backend that created the transaction. It does not proxy application traffic.
 
-The broker is **disabled by default**. With `AUTH_BROKER_ENABLED=false` (or unset), OAuth transaction endpoints return `503 AUTH_BROKER_DISABLED`, health reports `disabled`, and no database connection or write is attempted. The POS local password and QR authentication remain available. Enabling Google broker login currently requires persistent transaction storage; set the flag to `true` only after configuring it.
+The broker is **disabled by default**. `AUTH_BROKER_ENABLED` controls whether OAuth routes are enabled; `AUTH_BROKER_DATABASE_ENABLED` independently controls Postgres access. With the database flag `false` (or unset), no database connection or write is attempted, and database-dependent OAuth endpoints return `503 AUTH_BROKER_DATABASE_DISABLED`. The current OAuth transaction/claim flow requires storage, so Google login will not complete until a stateless flow is implemented or persistent storage is enabled. POS local password and QR authentication remain available independently.
 
 ## Architecture
 
@@ -78,10 +78,11 @@ Copy `.env.example` to `.env.local` for local development. Never commit secrets.
 | `AUTH_SERVICE_URL` | Yes | Canonical HTTPS origin, initially `https://auth-broker-service.vercel.app`; use the production custom domain later without code changes |
 | `GOOGLE_CLIENT_ID` | Yes | Google OAuth **Web application** client ID; the only authorized redirect is `${AUTH_SERVICE_URL}/oauth/callback` |
 | `GOOGLE_CLIENT_SECRET` | Yes | Web OAuth client secret, stored only in Vercel/backend secret stores |
-| `AUTH_BROKER_ENABLED` | No | Defaults to `false`. Must be exactly `true` to enable Google broker login and any storage access. |
-| `DATABASE_URL` | Only if enabled | Persistent managed PostgreSQL URL (use the provider's pooled connection endpoint for Vercel runtime) |
-| `AUTH_ENCRYPTION_KEY` | Only if enabled | 32 cryptographically random bytes, hex encoded (64 hex characters); encrypts temporary transaction values |
-| `CRON_SECRET` | Only if enabled | Random secret for the Vercel expiry-cleanup endpoint |
+| `AUTH_BROKER_ENABLED` | No | Defaults to `false`; enables the broker HTTP/OAuth endpoints. |
+| `AUTH_BROKER_DATABASE_ENABLED` | No | Defaults to `false`; must be exactly `true` before the service will connect to Postgres. |
+| `DATABASE_URL` | Only if database enabled | Persistent managed PostgreSQL URL (use the provider's pooled connection endpoint for Vercel runtime) |
+| `AUTH_ENCRYPTION_KEY` | Only if database enabled | 32 cryptographically random bytes, hex encoded (64 hex characters); encrypts temporary transaction values |
+| `CRON_SECRET` | Only if database enabled | Random secret for the Vercel expiry-cleanup endpoint |
 | `AUTH_TRANSACTION_TTL_SECONDS` | No | Transaction lifetime; clamped to 120–900 seconds, default 600 |
 
 The local backend uses `AUTH_BROKER_URL` (same canonical HTTPS origin), `POS_INSTALLATION_ID`, and `POS_INSTALLATION_SECRET`. Production Electron persists the UUID and encrypts the secret with macOS Keychain or Windows DPAPI through Electron `safeStorage`; it passes the decrypted secret only to the local backend child process. The broker stores only the secret hash and rejects later requests with a different secret. For local app development, point the URL to the deployed HTTPS Preview or stable Vercel URL; local `next dev` is for unit/type checks because the cross-site callback requires Secure cookies. Set the broker client ID in the backend's `GOOGLE_CLIENT_IDS` allowlist as well so it accepts the broker-issued ID token audience.
@@ -99,7 +100,7 @@ Generate secrets locally with `openssl rand -hex 32` and `openssl rand -base64 3
 
 ## Database and deployment
 
-To keep the service switched off, set `AUTH_BROKER_ENABLED=false` in Vercel and in the local backend environment, and build the frontend with `NEXT_PUBLIC_AUTH_BROKER_ENABLED=false`. Do not configure `DATABASE_URL`, `AUTH_ENCRYPTION_KEY`, or `CRON_SECRET`. No database access occurs, broker API calls are rejected, and local password/QR login remains operational. The Google button is disabled in that frontend build.
+To keep the database switched off, set `AUTH_BROKER_DATABASE_ENABLED=false` in Vercel. This guarantees no Postgres connections, but the current OAuth transaction flow will return `503 AUTH_BROKER_DATABASE_DISABLED` and Google login will not complete. To turn off the whole broker UI/API too, separately use `AUTH_BROKER_ENABLED=false`, `NEXT_PUBLIC_AUTH_BROKER_ENABLED=false`, and the local backend flag `AUTH_BROKER_ENABLED=false`. Local password/QR login remains operational either way. No database variables are needed while storage is off.
 
 1. Create a Vercel project from this directory, named `auth-broker-service`, and connect a persistent Postgres provider from Vercel Marketplace. Do not use process memory as transaction storage.
 2. Add all production variables above to Vercel (Production and Preview separately). Set `AUTH_SERVICE_URL` to the stable deployment domain.

@@ -1,5 +1,5 @@
 import { decrypt, hash } from '@/lib/crypto'
-import { isAuthBrokerEnabled } from '@/lib/config'
+import { isAuthBrokerDatabaseEnabled, isAuthBrokerEnabled } from '@/lib/config'
 import { query } from '@/lib/db'
 import { bearer, json, safeError } from '@/lib/http'
 
@@ -18,6 +18,7 @@ export async function POST(
   context: { params: Promise<{ transactionId: string }> }
 ) {
   if (!isAuthBrokerEnabled()) return safeError('AUTH_BROKER_DISABLED', 503)
+  if (!isAuthBrokerDatabaseEnabled()) return safeError('AUTH_BROKER_DATABASE_DISABLED', 503)
   const { transactionId } = await context.params
   const pollSecret = bearer(request)
   if (!UUID.test(transactionId) || !pollSecret) return safeError('NOT_FOUND', 404)
