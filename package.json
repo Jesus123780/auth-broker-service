@@ -1,0 +1,30 @@
+{
+  "name": "auth-broker-service",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:migrate": "tsx scripts/migrate.ts"
+  },
+  "dependencies": {
+    "google-auth-library": "9.15.1",
+    "next": "^15.5.9",
+    "pg": "8.16.3",
+    "react": "19.0.0",
+    "react-dom": "19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.1.0",
+    "@types/pg": "8.15.5",
+    "@types/react": "19.0.0",
+    "@types/react-dom": "19.0.0",
+    "tsx": "4.19.2",
+    "typescript": "5.5.4",
+    "vitest": "2.1.8"
+  }
+}
