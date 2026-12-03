@@ -6,11 +6,13 @@ import { authConfig, isAuthBrokerDatabaseEnabled, isAuthBrokerEnabled } from '@/
 import { encrypt, hash, randomSecret } from '@/lib/crypto'
 import { query, withClient } from '@/lib/db'
 import { json, safeError } from '@/lib/http'
+import { createStatelessState } from '@/lib/stateless'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 interface CreateTransactionInput {
+  transactionId?: unknown
   installationId?: unknown
   installationSecret?: unknown
   storeId?: unknown
@@ -20,6 +22,10 @@ interface CreateTransactionInput {
   expectedEmail?: unknown
   browserState?: unknown
   pollSecret?: unknown
+  returnOrigin?: unknown
+  callbackUrl?: unknown
+  callbackSecret?: unknown
+  nonce?: unknown
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -61,13 +67,32 @@ const chargeRateLimit = async (installationId: string, ip: string): Promise<bool
 
 export async function POST(request: Request): Promise<NextResponse> {
   if (!isAuthBrokerEnabled()) return safeError('AUTH_BROKER_DISABLED', 503)
-  if (!isAuthBrokerDatabaseEnabled()) return safeError('AUTH_BROKER_DATABASE_DISABLED', 503)
   try {
     const origin = request.headers.get('origin')
     if (origin && origin !== authConfig().serviceUrl) return safeError('ORIGIN_NOT_ALLOWED', 403)
 
     const body = await request.json().catch(() => null) as CreateTransactionInput | null
     if (!body || typeof body !== 'object') return safeError('INVALID_REQUEST', 400)
+
+    // Stateless mode: Vercel holds no transaction or account data. The
+    // encrypted OAuth state carries only short-lived protocol material; the
+    // POS backend owns and consumes its pending transaction locally.
+    if (!isAuthBrokerDatabaseEnabled()) {
+      const transactionId = typeof body.transactionId === 'string' ? body.transactionId : ''
+      const installationId = typeof body.installationId === 'string' ? body.installationId : ''
+      const returnOrigin = typeof body.returnOrigin === 'string' ? body.returnOrigin : ''
+      const callbackUrl = typeof body.callbackUrl === 'string' ? body.callbackUrl : undefined
+      const callbackSecret = typeof body.callbackSecret === 'string' ? body.callbackSecret : undefined
+      const nonce = typeof body.nonce === 'string' ? body.nonce : ''
+      const { state } = createStatelessState({
+        transactionId, installationId, returnOrigin, callbackUrl, callbackSecret, nonce,
+        ttlSeconds: authConfig().transactionTtlSeconds
+      })
+      const authorizationUrl = new URL(`/authorize/${transactionId}`, authConfig().serviceUrl)
+      authorizationUrl.searchParams.set('state', state)
+      return json({ transactionId, authorizationUrl: authorizationUrl.toString(), expiresAt: new Date(Date.now() + authConfig().transactionTtlSeconds * 1000).toISOString() }, 201)
+    }
+
     const installationId = typeof body.installationId === 'string' ? body.installationId : ''
     const installationSecret = typeof body.installationSecret === 'string' ? body.installationSecret : ''
     const sessionId = typeof body.sessionId === 'string' ? body.sessionId : ''
