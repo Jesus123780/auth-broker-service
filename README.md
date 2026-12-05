@@ -152,3 +152,54 @@ This integration does not change dynamic LAN addressing or the current local HTT
 - [ ] Deploy and verify database migration before enabling the broker login button in a release.
 - [ ] Keep existing password and QR flows enabled for offline operation.
 - [ ] Complete the LAN HTTPS decision for environments where Wi-Fi is not trusted.
+
+### Google en Electron empaquetado
+
+El backend local pide al broker una transacción y valida que la respuesta apunte al origen de `AUTH_BROKER_URL`, a `/authorize/{transactionId}` y tenga un único parámetro `state`. En los binarios locales de `pkg@5.8.1` (Node 16.16), `URLSearchParams.size` es `undefined`: una URL válida terminaba en `502 IDENTITY_BROKER_UNAVAILABLE`. El backend ahora cuenta los parámetros por iteración, compatible con Node 16 y con Node 22 (objetivo actual del CI). Un binario Node 22 que muestre el mismo mensaje requiere comprobar el origen efectivo, la ruta y los parámetros devueltos.
+
+Electron abre esa URL en el navegador del sistema. Google usa como redirect URI el valor exacto de `AUTH_SERVICE_URL` más `/oauth/callback`. El broker valida estado sellado, PKCE, nonce e identidad de Google y firma una aserción RS256 de vida corta. En escritorio, el navegador hace un POST de vuelta al listener de Electron, enlazado únicamente a la interfaz loopback IPv4 en un puerto asignado por el SO. Electron verifica el secreto del callback y entrega el resultado al renderer por IPC. En web el popup usa `postMessage` con el origen de retorno exacto. El backend verifica la firma, el emisor, la instalación, el nonce y la transacción antes de consumirla y completar la sesión.
+
+Para verificar la configuración, `AUTH_BROKER_URL` en Electron y el backend debe coincidir con el origen canónico de `AUTH_SERVICE_URL` del broker y con el emisor de la aserción. Configura el redirect URI exacto en el cliente web de Google. `AUTH_BROKER_ALLOWED_RETURN_ORIGINS` admite orígenes HTTPS exactos para POS web alojado; loopback y LAN privada HTTP tienen sus reglas de origen y admiten puertos dinámicos. El puerto del callback tampoco se registra en Google. El bundle Next debe tener `NEXT_PUBLIC_AUTH_BROKER_ENABLED=true` y el backend debe recibir `AUTH_BROKER_ENABLED=true` y la clave pública correspondiente al broker. `AUTH_STATE_ENCRYPTION_KEY`, la clave privada de firma y `GOOGLE_CLIENT_SECRET` pertenecen al servidor del broker.
+
+#### Probar reutilizando Electron empaquetado
+
+Cierra otras instancias. Los ejemplos usan la carpeta desempaquetada existente en `dist`. También puedes usar el ejecutable de una instalación existente ajustando la ruta. `POS_BACKEND_EXECUTABLE` es la opción de soporte de Electron para ejecutar el nuevo binario con el renderer y el proceso principal ya empaquetados. Usa una cuenta Google habilitada para el POS de pruebas. Ejecuta `pkg` desde una copia de trabajo sin `.env` con secretos, ya que el empaquetado local incluye ese archivo si existe. Carga la configuración privada de pruebas en el entorno de ejecución.
+
+macOS (arm64 o x64):
+
+```sh
+cd /Volumes/Externo/projects/front-back-server
+arch="$(node -p 'process.arch')"
+npm run prepare-build
+npm run "build:pkg:mac-${arch}"
+backend="$PWD/dist/front-back-server-mac-${arch}"
+cd ../front-admin-storev2
+app_dir=dist/mac
+if [ "$arch" = arm64 ]; then app_dir=dist/mac-arm64; fi
+NODE_ENV=production ALLOW_UNAUTHENTICATED_DEMO=false AUTH_BROKER_ENABLED=true POS_BACKEND_EXECUTABLE="$backend" \
+  "./$app_dir/NextJSElectronJ.app/Contents/MacOS/NextJSElectronJ"
+```
+
+Windows x64 (PowerShell, desde el checkout del backend):
+
+```powershell
+npm run prepare-build
+npm run build:pkg
+$env:POS_BACKEND_EXECUTABLE = (Resolve-Path .\dist\front-back-server.exe).Path
+$env:NODE_ENV = 'production'
+$env:ALLOW_UNAUTHENTICATED_DEMO = 'false'
+$env:AUTH_BROKER_ENABLED = 'true'
+Set-Location ..\front-admin-storev2
+& .\dist\win-unpacked\NextJSElectronJ.exe
+Remove-Item Env:POS_BACKEND_EXECUTABLE, Env:NODE_ENV, Env:ALLOW_UNAUTHENTICATED_DEMO, Env:AUTH_BROKER_ENABLED
+```
+
+Si todavía no tienes la carpeta de Electron desempaquetada, en `front-admin-storev2` ejecuta `npm run package:desktop -- --dir` en el SO de destino con las variables de compilación indicadas. El comando genera la app ejecutable sin NSIS, DMG ni ZIP.
+
+Pulsa **Continuar con Google**. Comprueba que `POST /api/auth/identity/start` devuelva 201, se abra Google en el navegador y, después de autenticarte, el navegador confirme la recepción y `POST /api/auth/identity/complete` devuelva 200 con la sesión iniciada. Repite el flujo en web y verifica que el popup se cierre al devolver el resultado. Para probar cancelación, cancela en Google y confirma que Electron permita reintentar. Mantén el secreto del callback, el estado y la aserción fuera de capturas y registros.
+
+#### Verificación del cambio
+
+- El servicio anterior rechazó la respuesta del broker real en Node 16.16.0. El servicio corregido aceptó las transacciones web y de escritorio en ese mismo runtime.
+- En la misma copia de Electron empaquetada en macOS arm64, el backend anterior devolvió 502 y el corregido devolvió 201. El broker redirigió a Google y el retorno de cancelación llegó al renderer por IPC. El listener rechazó un secreto incorrecto con 403.
+- Las pruebas automatizadas cubren la validación de la URL, el flujo del renderer web y de Electron, el ciclo de vida del runtime y la verificación de aserciones. La creación de una sesión de producción con una cuenta Google real y la ejecución del artefacto Windows quedan pendientes de comprobación.
