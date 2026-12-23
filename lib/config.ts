@@ -50,22 +50,30 @@ export const brokerSigningPrivateKey = () => {
   return key
 }
 
-/** Strictly validates a browser return origin; LAN HTTP is allowed for the local POS. */
+/** Loopback or private IPv4 (RFC 1918): the local POS and devices on its own network. */
+const isLocalNetworkHost = (hostname: string): boolean => {
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase()
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true
+  const octets = host.split('.').map(Number)
+  if (octets.length !== 4 || octets.some(value => !Number.isInteger(value) || value < 0 || value > 255)) return false
+  return octets[0] === 10 || (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) || (octets[0] === 192 && octets[1] === 168)
+}
+
+/**
+ * Strictly validates a browser return origin. The local POS network is allowed over HTTP
+ * and HTTPS (a TLS front on the same private host is never weaker than plain HTTP there);
+ * any other host needs HTTPS and an exact entry in AUTH_BROKER_ALLOWED_RETURN_ORIGINS.
+ */
 export const isAllowedReturnOrigin = (raw: string): boolean => {
   try {
     const url = new URL(raw)
     if (url.origin !== raw || url.username || url.password || url.pathname !== '/' || url.search || url.hash) return false
-    if (url.protocol === 'https:') {
-      const configured = (process.env.AUTH_BROKER_ALLOWED_RETURN_ORIGINS ?? '')
-        .split(',').map(value => value.trim()).filter(Boolean)
-      return configured.includes(url.origin)
-    }
-    if (url.protocol !== 'http:') return false
-    const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase()
-    if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true
-    const octets = host.split('.').map(Number)
-    if (octets.length !== 4 || octets.some(value => !Number.isInteger(value) || value < 0 || value > 255)) return false
-    return octets[0] === 10 || (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) || (octets[0] === 192 && octets[1] === 168)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return false
+    if (isLocalNetworkHost(url.hostname)) return true
+    if (url.protocol !== 'https:') return false
+    const configured = (process.env.AUTH_BROKER_ALLOWED_RETURN_ORIGINS ?? '')
+      .split(',').map(value => value.trim()).filter(Boolean)
+    return configured.includes(url.origin)
   } catch {
     return false
   }

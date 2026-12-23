@@ -63,6 +63,18 @@ describe('stateless OIDC handoff', () => {
     expect(readStatelessState(createState('https://pos.example.com').state)?.returnOrigin).toBe('https://pos.example.com')
   })
 
+  it('permits HTTPS on the local POS network and still rejects unlisted public HTTPS origins', () => {
+    for (const origin of ['https://192.168.10.10:3443', 'https://10.0.0.5:3443', 'https://172.16.4.2', 'https://localhost:3443']) {
+      expect(readStatelessState(createState(origin).state)?.returnOrigin).toBe(origin)
+    }
+    for (const origin of [
+      'https://attacker.example.com', 'https://192.168.10.10.attacker.example.com', 'https://172.32.0.1', 'https://8.8.8.8',
+      'https://192.168.10.10:3443/path'
+    ]) {
+      expect(() => createState(origin)).toThrow()
+    }
+  })
+
   it('signs an RS256 identity assertion bound to installation, transaction and nonce', () => {
     const { state } = createState()
     const localState = readStatelessState(state)
